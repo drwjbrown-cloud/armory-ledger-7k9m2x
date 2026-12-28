@@ -6,7 +6,7 @@
 (function (global) {
   'use strict';
 
-  const { VaultCrypto, VaultStorage, VaultValuation } = global;
+  const { VaultCrypto, VaultStorage, VaultValuation, VaultGoogleDrive } = global;
 
   const state = {
     unlocked: false,
@@ -17,6 +17,7 @@
     maskSerials: false,
     selectedFirearmId: null,
     pendingUpdates: [],
+    lastAutoAppliedUpdates: [],
     hostedValuationsDoc: null,
     filters: {
       search: '',
@@ -160,6 +161,20 @@
     );
     VaultStorage.saveLocalEnvelope(envelope);
 
+    // Optional Google Drive auto-sync (ciphertext only)
+    const gd = state.vault.settings?.googleDriveSync;
+    const gdClientId = VaultGoogleDrive?.getConfiguredClientId(state.vault.settings);
+    if (options.pushIfEnabled && gd?.enabled && gd?.autoPushOnSave && gdClientId && VaultGoogleDrive.isTokenValid()) {
+      try {
+        await VaultGoogleDrive.pushEncryptedVault(gdClientId, envelope);
+        updateHeaderStatus(`Synced to Google Drive${gd.accountEmail ? ` (${gd.accountEmail})` : ''}`);
+      } catch (err) {
+        updateHeaderStatus('Local saved (Drive sync paused)');
+        showToast('Saved locally. Google Drive sync error: ' + err.message, 5000);
+      }
+    }
+
+    // Optional GitHub private repo auto-sync (ciphertext only)
     if (options.pushIfEnabled && gh?.enabled && gh?.autoPushOnSave && gh?.token && gh?.owner && gh?.repo) {
       try {
         await VaultStorage.githubPutFile({
@@ -246,6 +261,10 @@
       settings: {
         ...base.settings,
         ...(raw?.settings || {}),
+        googleDriveSync: {
+          ...base.settings.googleDriveSync,
+          ...(raw?.settings?.googleDriveSync || {}),
+        },
         githubSync: {
           ...base.settings.githubSync,
           ...(raw?.settings?.githubSync || {}),
@@ -262,6 +281,8 @@
     state.vault = null;
     state.selectedFirearmId = null;
     state.pendingUpdates = [];
+    state.lastAutoAppliedUpdates = [];
+    VaultGoogleDrive?.clearSessionToken();
     if (state.idleTimer) clearTimeout(state.idleTimer);
     closeDrawer();
     closeFirearmModal();
@@ -270,15 +291,84 @@
     if (reasonMsg) showToast(reasonMsg);
   }
 
+  /**
+   * Applies an array of valuation updates to the unlocked vault, appends each
+   * snapshot to valuationHistory, resets the 90-day timer, and persists.
+   */
+  async function applyValuationUpdatesList(updates) {
+    if (!state.vault || !Array.isArray(updates) || updates.length === 0) return [];
+    const applied = [];
+    updates.forEach((u) => {
+      const f = state.vault.firearms.find((x) => x.id === u.firearmId);
+      if (!f) return;
+      f.marketValue = u.newValue;
+      f.marketValueLow = u.lowValue;
+      f.marketValueHigh = u.highValue;
+      f.marketValueLastChecked = u.researchedAt;
+      f.marketValueSource = u.source;
+      if (!Array.isArray(f.valuationHistory)) f.valuationHistory = [];
+      f.valuationHistory.push({ date: u.researchedAt, value: u.newValue, source: u.source });
+      applied.push(u);
+    });
+    if (applied.length > 0) {
+      await persistVault();
+    }
+    return applied;
+  }
+
   async function checkHostedValuations() {
     if (window.location.protocol === 'file:') return;
     const doc = await VaultValuation.fetchHostedValuations();
     state.hostedValuationsDoc = doc;
     if (doc && state.vault) {
-      state.pendingUpdates = VaultValuation.findPendingUpdates(state.vault.firearms, doc);
-      renderPendingBanner();
-      if (state.activeTab === 'valuations') renderValuationsView();
+      const updates = VaultValuation.findPendingUpdates(state.vault.firearms, doc);
+      if (updates.length > 0 && state.vault.settings?.autoApplyValuationsOnLogin !== false) {
+        const applied = await applyValuationUpdatesList(updates);
+        state.pendingUpdates = [];
+        state.lastAutoAppliedUpdates = applied;
+        renderAll();
+        if (applied.length > 0) {
+          showToast(`Automatically updated ${applied.length} market value${applied.length === 1 ? '' : 's'} on login.`);
+        }
+      } else {
+        state.pendingUpdates = updates;
+        renderPendingBanner();
+        if (state.activeTab === 'valuations') renderValuationsView();
+      }
     }
+  }
+
+  function openAutoAppliedSummaryModal() {
+    const items = state.lastAutoAppliedUpdates;
+    if (!items || items.length === 0) return;
+
+    const rows = items
+      .map(
+        (u) => `
+          <div class="accessory-row" style="align-items:flex-start;">
+            <div>
+              <div style="font-weight:600;font-size:0.88rem;">${escapeHtml(u.title)}</div>
+              <div class="field-hint">${escapeHtml(u.source)} · ${formatDate(u.researchedAt)}</div>
+              ${u.notes ? `<div class="field-hint">${escapeHtml(u.notes)}</div>` : ''}
+            </div>
+            <div style="text-align:right;" class="mono">
+              <div style="font-size:0.78rem;color:var(--ink-muted);text-decoration:line-through;">${formatMoney(u.oldValue)}</div>
+              <div style="font-weight:600;color:var(--status-ok);">${formatMoney(u.newValue)}</div>
+            </div>
+          </div>
+        `
+      )
+      .join('');
+
+    openSecondaryModal({
+      title: '90-Day Market Values Updated on Login',
+      wide: true,
+      bodyHtml: `<p class="field-hint" style="margin-bottom:0.85rem;">The following firearms were automatically updated with fresh 90-day market values when you unlocked your vault. Previous values remain saved in each firearm's history chart.</p>${rows}`,
+      footerHtml: `<button id="aa-close" type="button" class="btn btn-primary">Done</button>`,
+      onMount: () => {
+        $('aa-close').addEventListener('click', closeSecondaryModal);
+      },
+    });
   }
 
   // =========================================================================
@@ -292,22 +382,43 @@
     $('header-owner-label').textContent =
       ownerLabel || (hasPassword ? 'Encrypted Personal Vault' : 'Concept Review Mode');
 
+    const gd = state.vault.settings?.googleDriveSync;
     const gh = state.vault.settings?.githubSync;
-    const syncReady = Boolean(hasPassword && gh?.enabled && gh?.owner && gh?.repo && gh?.token);
-    $('btn-sync-quick').classList.toggle('hidden', !syncReady);
+    const gdLinked = Boolean(gd?.enabled);
+    const ghReady = Boolean(hasPassword && gh?.enabled && gh?.owner && gh?.repo && gh?.token);
+    const syncQuickAvailable = Boolean(hasPassword && (gdLinked || ghReady));
+
+    $('btn-sync-quick').classList.toggle('hidden', !syncQuickAvailable);
+    const quickLabel = $('btn-sync-quick')?.querySelector('span');
+    if (quickLabel) {
+      quickLabel.textContent = gdLinked ? 'Sync Drive' : 'Sync GitHub';
+    }
     $('btn-lock-vault').classList.toggle('hidden', !hasPassword);
 
     if (!hasPassword) {
       updateHeaderStatus('Password Lock Paused (Set Later)');
+    } else if (gdLinked) {
+      updateHeaderStatus(`Google Drive Sync${gd.accountEmail ? ': ' + gd.accountEmail : ''}`);
+    } else if (ghReady) {
+      updateHeaderStatus(`GitHub Sync: ${gh.owner}/${gh.repo}`);
     } else {
-      updateHeaderStatus(syncReady ? `GitHub Sync: ${gh.owner}/${gh.repo}` : 'Local AES-256 Vault');
+      updateHeaderStatus('Local AES-256 Vault');
     }
 
     $('mask-btn-label').textContent = state.maskSerials ? 'Reveal Serials' : 'Mask Serials';
 
-    // Demo banner
+    // Banners
     const hasDemo = state.vault.firearms.some((f) => f.isDemo);
     $('demo-banner').classList.toggle('hidden', !hasDemo);
+
+    const showOnboard = !state.vault.settings?.storageSetupDismissed && !gdLinked && !ghReady;
+    $('storage-onboarding-banner').classList.toggle('hidden', !showOnboard);
+
+    const autoCount = state.lastAutoAppliedUpdates.length;
+    $('auto-applied-banner').classList.toggle('hidden', autoCount === 0);
+    if (autoCount > 0) {
+      $('auto-applied-text').textContent = `${autoCount} firearm market value${autoCount === 1 ? '' : 's'} automatically updated upon login from your 90-day review.`;
+    }
 
     renderSummaryMetrics();
     renderPendingBanner();
@@ -1195,7 +1306,7 @@
               </li>
               <li class="step-item">
                 <span class="step-num">3</span>
-                <div><strong>One-Click Review &amp; History Logging:</strong> Next time you unlock Armory Ledger, new valuations are flagged automatically so you can review the price diff, apply updates to your encrypted vault, and preserve a multi-year appreciation history.</div>
+                <div><strong>Automatic Update on Login:</strong> Next time you unlock Armory Ledger after a 90-day refresh, updated market values apply automatically to your firearms (preserving previous prices in each firearm's history chart) and display a brief summary of what changed.</div>
               </li>
             </ol>
           </div>
@@ -1744,7 +1855,7 @@
             <div class="panel-header">
               <div>
                 <h2 class="panel-title">Vault Preferences &amp; Backups</h2>
-                <p class="panel-subtitle">Configure auto-lock, default privacy shield, and offline backups.</p>
+                <p class="panel-subtitle">Configure auto-lock, 90-day auto-update on login, and offline backups.</p>
               </div>
             </div>
             <div class="panel-body stack" style="gap:1rem;">
@@ -1769,6 +1880,10 @@
                   </div>
                 </div>
                 <label style="display:flex;align-items:center;gap:0.5rem;font-size:0.86rem;cursor:pointer;">
+                  <input id="pref-auto-apply-val" type="checkbox" ${s.autoApplyValuationsOnLogin !== false ? 'checked' : ''} />
+                  <span>Automatically update market values on login after 90-day reviews</span>
+                </label>
+                <label style="display:flex;align-items:center;gap:0.5rem;font-size:0.86rem;cursor:pointer;">
                   <input id="pref-mask-default" type="checkbox" ${s.maskSerialsByDefault ? 'checked' : ''} />
                   <span>Mask serial numbers by default</span>
                 </label>
@@ -1784,12 +1899,51 @@
           </div>
         </div>
 
-        <!-- GitHub Encrypted Cloud Sync -->
+        <!-- Google Drive Personal Cloud Sync (Recommended for Everyday Owners) -->
+        <div class="panel" id="panel-gdrive-sync">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Google Drive Personal Sync (Recommended)</h2>
+              <p class="panel-subtitle">Link the owner's own Google Drive so an AES-256 encrypted copy (<code class="mono">armory-ledger-vault.enc.json</code>) stays synced across phone, tablet, and computer.</p>
+            </div>
+            <span class="badge ${s.googleDriveSync?.enabled ? 'badge-ok' : 'badge-neutral'}">${s.googleDriveSync?.enabled ? (s.googleDriveSync.accountEmail ? 'Linked: ' + escapeHtml(s.googleDriveSync.accountEmail) : 'Linked') : 'Not Linked'}</span>
+          </div>
+          <div class="panel-body stack" style="gap:0.9rem;">
+            <div class="alert-inline alert-info">
+              <span><strong>Private by Design:</strong> Uses Google's minimal <code class="mono">drive.file</code> permission—Armory Ledger can only access its own single encrypted vault file and can never see any other files in the owner's Google Drive.</span>
+            </div>
+
+            <form id="form-gdrive-sync" class="vault-form">
+              <div class="field-group">
+                <label class="field-label" for="gd-client-id">
+                  <span>Google OAuth Web Client ID (one-time host setup)</span>
+                  <span class="field-hint">${window.ARMORY_CONFIG?.googleClientId ? 'Pre-configured by site host' : 'Optional — free in Google Cloud Console'}</span>
+                </label>
+                <input id="gd-client-id" type="text" class="input mono" placeholder="1234567890-xxxxxxxx.apps.googleusercontent.com" value="${escapeHtml(VaultGoogleDrive?.getConfiguredClientId(s) || '')}" />
+                <span class="field-hint">Once set by the person hosting the GitHub Pages site, the owner simply clicks <strong>Link My Google Drive</strong> and signs into their Google account—no technical setup needed.</span>
+              </div>
+
+              <label style="display:flex;align-items:center;gap:0.5rem;font-size:0.86rem;cursor:pointer;">
+                <input id="gd-autopush" type="checkbox" ${s.googleDriveSync?.autoPushOnSave !== false ? 'checked' : ''} />
+                <span>Auto-sync encrypted vault to Google Drive on every change</span>
+              </label>
+
+              <div style="display:flex;gap:0.5rem;flex-wrap:wrap;padding-top:0.25rem;">
+                <button id="btn-gd-connect" type="button" class="btn btn-primary">${s.googleDriveSync?.enabled ? 'Reconnect Google Drive' : 'Link My Google Drive'}</button>
+                <button id="btn-gd-push-now" type="button" class="btn">Push Vault to Drive Now</button>
+                <button id="btn-gd-pull-now" type="button" class="btn">Pull Latest from Drive</button>
+                ${s.googleDriveSync?.enabled ? '<button id="btn-gd-disconnect" type="button" class="btn btn-danger">Unlink Google Drive</button>' : ''}
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <!-- GitHub Encrypted Cloud Sync (Alternative for Technical Users) -->
         <div class="panel">
           <div class="panel-header">
             <div>
-              <h2 class="panel-title">GitHub Anywhere-Access Sync (Encrypted Private Repo)</h2>
-              <p class="panel-subtitle">Use this unlisted GitHub Pages webpage from any phone, tablet, or computer while keeping your AES-256 encrypted vault synced in a private GitHub repository.</p>
+              <h2 class="panel-title">GitHub Private Repo Sync (Optional Alternative)</h2>
+              <p class="panel-subtitle">Sync your AES-256 encrypted vault in a private GitHub repository and push your privacy-safe 90-day valuation watchlist.</p>
             </div>
           </div>
           <div class="panel-body">
@@ -1825,7 +1979,7 @@
               </div>
 
               <div class="field-group">
-                <label class="field-label" for="gh-token">Fine-Grained GitHub Personal Access Token (stored encrypted once password is set)</label>
+                <label class="field-label" for="gh-token">GitHub Personal Access Token (stored encrypted once password is set)</label>
                 <input id="gh-token" type="password" class="input mono" placeholder="github_pat_..." value="${escapeHtml(gh.token || '')}" />
                 <span class="field-hint">Scope this token ONLY to Contents (Read &amp; Write) on your private data repo and app repo.</span>
               </div>
@@ -1876,6 +2030,18 @@
     $('form-enable-password')?.addEventListener('submit', handleEnablePassword);
     $('btn-disable-password')?.addEventListener('click', handleDisablePassword);
     $('form-vault-prefs').addEventListener('submit', handleSavePreferences);
+
+    // Google Drive sync bindings
+    $('btn-gd-connect')?.addEventListener('click', () => connectAndSyncGoogleDrive());
+    $('btn-gd-push-now')?.addEventListener('click', pushVaultToGoogleDriveNow);
+    $('btn-gd-pull-now')?.addEventListener('click', pullVaultFromGoogleDriveNow);
+    $('btn-gd-disconnect')?.addEventListener('click', disconnectGoogleDrive);
+    $('gd-autopush')?.addEventListener('change', async (e) => {
+      state.vault.settings.googleDriveSync.autoPushOnSave = e.target.checked;
+      await persistVault({ pushIfEnabled: false });
+      showToast('Google Drive auto-sync preference saved.');
+    });
+
     $('form-github-sync').addEventListener('submit', handleSaveGitHubSync);
     $('btn-gh-push-now').addEventListener('click', pushVaultToGitHubNow);
     $('btn-gh-pull-now').addEventListener('click', pullVaultFromGitHubNow);
@@ -1908,6 +2074,195 @@
 
     $('btn-sec-load-demo')?.addEventListener('click', loadDemoCollection);
     $('btn-sec-clear-demo')?.addEventListener('click', clearDemoCollection);
+  }
+
+  async function connectAndSyncGoogleDrive() {
+    if (!state.password) {
+      showToast('Set your Master Password first so your vault is AES-256 encrypted before linking Google Drive.', 5000);
+      state.activeTab = 'security';
+      renderAll();
+      return;
+    }
+
+    const inputEl = $('gd-client-id');
+    const clientId = (inputEl?.value || VaultGoogleDrive.getConfiguredClientId(state.vault.settings) || '').trim();
+    if (!clientId) {
+      state.activeTab = 'security';
+      renderAll();
+      showToast('Enter a Google OAuth Web Client ID in Security & Cloud Sync (see README.md for the free 2-minute setup).', 5500);
+      setTimeout(() => $('gd-client-id')?.focus(), 80);
+      return;
+    }
+
+    try {
+      const conn = await VaultGoogleDrive.connectGoogleDrive(clientId, 'select_account');
+      state.vault.settings.googleDriveSync = {
+        ...state.vault.settings.googleDriveSync,
+        enabled: true,
+        clientId,
+        accountEmail: conn.accountEmail || '',
+        autoPushOnSave: $('gd-autopush') ? $('gd-autopush').checked : true,
+      };
+      state.vault.settings.storageSetupDismissed = true;
+
+      // Check if an encrypted vault already exists in the owner's Drive
+      const existing = await VaultGoogleDrive.pullEncryptedVault(clientId);
+      if (existing.exists && existing.envelope && state.vault.firearms.length === 0) {
+        try {
+          const decrypted = await VaultCrypto.decryptVault(existing.envelope, state.password);
+          VaultStorage.saveLocalEnvelope(existing.envelope);
+          const merged = normalizeVaultData(decrypted);
+          merged.settings.googleDriveSync = state.vault.settings.googleDriveSync;
+          merged.settings.storageSetupDismissed = true;
+          state.vault = merged;
+          renderAll();
+          showToast(`Linked Google Drive (${conn.accountEmail || 'connected'}) and restored your existing vault.`);
+          return;
+        } catch (_pwErr) {
+          // Existing Drive file uses a different password; fall through to notify cleanly
+          showToast('Found an existing vault in Google Drive with a different password. Use Pull Latest from Drive or push to overwrite.', 6000);
+        }
+      }
+
+      await persistVault({ pushIfEnabled: false });
+      const env = VaultStorage.getLocalEnvelope();
+      await VaultGoogleDrive.pushEncryptedVault(clientId, env);
+      renderAll();
+      showToast(`Google Drive linked (${conn.accountEmail || 'connected'}) and encrypted vault synced.`);
+    } catch (err) {
+      showToast('Google Drive connection failed: ' + err.message, 5500);
+    }
+  }
+
+  async function pushVaultToGoogleDriveNow() {
+    if (!state.password) {
+      showToast('Set your Master Password first so only encrypted data is uploaded to Google Drive.', 5000);
+      return;
+    }
+    const clientId = ($('gd-client-id')?.value || VaultGoogleDrive.getConfiguredClientId(state.vault.settings) || '').trim();
+    if (!clientId) {
+      showToast('Enter your Google OAuth Web Client ID first.');
+      return;
+    }
+    try {
+      state.vault.settings.googleDriveSync.clientId = clientId;
+      state.vault.settings.googleDriveSync.enabled = true;
+      await persistVault({ pushIfEnabled: false });
+      const env = VaultStorage.getLocalEnvelope();
+      await VaultGoogleDrive.pushEncryptedVault(clientId, env);
+      renderAll();
+      showToast('Encrypted vault synced to Google Drive.');
+    } catch (err) {
+      showToast('Google Drive push failed: ' + err.message, 5000);
+    }
+  }
+
+  async function pullVaultFromGoogleDriveNow() {
+    if (!state.password) {
+      showToast('Unlock with your Master Password first to decrypt a vault from Google Drive.', 5000);
+      return;
+    }
+    const clientId = ($('gd-client-id')?.value || VaultGoogleDrive.getConfiguredClientId(state.vault.settings) || '').trim();
+    if (!clientId) {
+      showToast('Enter your Google OAuth Web Client ID first.');
+      return;
+    }
+    try {
+      const res = await VaultGoogleDrive.pullEncryptedVault(clientId);
+      if (!res.exists || !res.envelope) {
+        showToast('No armory-ledger-vault.enc.json file found in Google Drive yet. Push your current vault first.');
+        return;
+      }
+      const decrypted = await VaultCrypto.decryptVault(res.envelope, state.password);
+      VaultStorage.saveLocalEnvelope(res.envelope);
+      state.vault = normalizeVaultData(decrypted);
+      renderAll();
+      showToast('Pulled and decrypted latest vault from Google Drive.');
+    } catch (err) {
+      showToast('Google Drive pull failed: ' + err.message, 5000);
+    }
+  }
+
+  async function disconnectGoogleDrive() {
+    VaultGoogleDrive.clearSessionToken();
+    state.vault.settings.googleDriveSync.enabled = false;
+    state.vault.settings.googleDriveSync.accountEmail = '';
+    await persistVault({ pushIfEnabled: false });
+    renderAll();
+    showToast('Unlinked Google Drive from this vault. Your existing Drive file was not deleted.');
+  }
+
+  async function openVaultFromGoogleDriveAtGate() {
+    const savedClientId = VaultGoogleDrive.getConfiguredClientId(null);
+    openSecondaryModal({
+      title: 'Open Encrypted Vault from Google Drive',
+      bodyHtml: `
+        <p class="field-hint" style="margin-bottom:0.9rem;">Sign into your personal Google Account to download your encrypted <code class="mono">armory-ledger-vault.enc.json</code> file, then enter your master password to unlock it on this device.</p>
+        <div class="vault-form">
+          <div class="field-group ${window.ARMORY_CONFIG?.googleClientId ? 'hidden' : ''}">
+            <label class="field-label" for="gd-gate-client">Google OAuth Web Client ID</label>
+            <input id="gd-gate-client" type="text" class="input mono" placeholder="xxxx.apps.googleusercontent.com" value="${escapeHtml(savedClientId)}" />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="gd-gate-pw">Vault Master Password</label>
+            <input id="gd-gate-pw" type="password" class="input" placeholder="Enter your master password" required />
+          </div>
+          <div id="gd-gate-err" class="alert-inline alert-danger hidden"></div>
+        </div>
+      `,
+      footerHtml: `
+        <button id="gd-gate-cancel" type="button" class="btn">Cancel</button>
+        <button id="gd-gate-go" type="button" class="btn btn-primary">Sign In &amp; Unlock</button>
+      `,
+      onMount: () => {
+        $('gd-gate-cancel').addEventListener('click', closeSecondaryModal);
+        $('gd-gate-go').addEventListener('click', async () => {
+          const errEl = $('gd-gate-err');
+          errEl.classList.add('hidden');
+          const clientId = (window.ARMORY_CONFIG?.googleClientId || $('gd-gate-client')?.value || '').trim();
+          const pw = $('gd-gate-pw').value;
+          if (!clientId) {
+            errEl.textContent = 'Google OAuth Web Client ID is required to connect Google Drive.';
+            errEl.classList.remove('hidden');
+            return;
+          }
+          if (!pw) {
+            errEl.textContent = 'Enter your vault master password.';
+            errEl.classList.remove('hidden');
+            return;
+          }
+          const btn = $('gd-gate-go');
+          btn.disabled = true;
+          btn.textContent = 'Connecting...';
+          try {
+            const conn = await VaultGoogleDrive.connectGoogleDrive(clientId, 'select_account');
+            const res = await VaultGoogleDrive.pullEncryptedVault(clientId);
+            if (!res.exists || !res.envelope) {
+              throw new Error('No Armory Ledger vault file found in this Google Drive account.');
+            }
+            const decrypted = await VaultCrypto.decryptVault(res.envelope, pw);
+            VaultStorage.saveLocalEnvelope(res.envelope);
+            const normalized = normalizeVaultData(decrypted);
+            normalized.settings.googleDriveSync = {
+              ...normalized.settings.googleDriveSync,
+              enabled: true,
+              clientId,
+              accountEmail: conn.accountEmail || '',
+            };
+            normalized.settings.storageSetupDismissed = true;
+            closeSecondaryModal();
+            await enterUnlockedApp(normalized, pw);
+            showToast(`Unlocked vault from Google Drive (${conn.accountEmail || 'connected'}).`);
+          } catch (err) {
+            errEl.textContent = err.message;
+            errEl.classList.remove('hidden');
+          } finally {
+            btn.disabled = false;
+            btn.textContent = 'Sign In & Unlock';
+          }
+        });
+      },
+    });
   }
 
   async function handleEnablePassword(e) {
@@ -2011,6 +2366,7 @@
     state.vault.settings.ownerLabel = $('pref-owner').value.trim();
     state.vault.settings.autoLockMinutes = Number($('pref-autolock').value);
     state.vault.settings.valuationIntervalDays = Math.max(15, Number($('pref-interval').value) || 90);
+    state.vault.settings.autoApplyValuationsOnLogin = $('pref-auto-apply-val').checked;
     state.vault.settings.maskSerialsByDefault = $('pref-mask-default').checked;
     await persistVault();
     resetIdleTimer();
@@ -2315,6 +2671,9 @@
     });
 
     // Gate alternative actions
+    $('btn-gate-pull-gdrive')?.addEventListener('click', openVaultFromGoogleDriveAtGate);
+    $('btn-unlock-pull-gdrive')?.addEventListener('click', openVaultFromGoogleDriveAtGate);
+
     $('btn-gate-import-file').addEventListener('click', () => $('gate-file-input').click());
     $('btn-unlock-import-file').addEventListener('click', () => $('gate-file-input').click());
     $('gate-file-input').addEventListener('change', (e) => {
@@ -2378,7 +2737,7 @@
       openSecondaryModal({
         title: 'Reset Local Vault',
         bodyHtml:
-          '<p style="font-size:0.88rem;color:var(--ink-secondary);line-height:1.55;">This clears the encrypted vault stored in <strong>this browser only</strong>. Make sure you have a backup file or GitHub sync copy before resetting.</p>',
+          '<p style="font-size:0.88rem;color:var(--ink-secondary);line-height:1.55;">This clears the encrypted vault stored in <strong>this browser only</strong>. Make sure you have a backup file or Google Drive / GitHub sync copy before resetting.</p>',
         footerHtml: `
           <button id="rst-cancel" type="button" class="btn">Cancel</button>
           <button id="rst-confirm" type="button" class="btn btn-danger">Erase Local Vault</button>
@@ -2409,9 +2768,45 @@
 
     $('btn-lock-vault').addEventListener('click', () => lockVault('Vault locked.'));
     $('btn-add-firearm').addEventListener('click', () => openFirearmModal(null));
-    $('btn-sync-quick').addEventListener('click', pushVaultToGitHubNow);
+    $('btn-sync-quick').addEventListener('click', () => {
+      if (state.vault?.settings?.googleDriveSync?.enabled) {
+        pushVaultToGoogleDriveNow();
+      } else {
+        pushVaultToGitHubNow();
+      }
+    });
     $('btn-review-pending-updates').addEventListener('click', openReviewPendingUpdatesModal);
     $('btn-clear-demo-banner').addEventListener('click', clearDemoCollection);
+
+    // Auto-applied 90-day updates banner
+    $('btn-view-auto-applied')?.addEventListener('click', openAutoAppliedSummaryModal);
+    $('btn-dismiss-auto-applied')?.addEventListener('click', () => {
+      state.lastAutoAppliedUpdates = [];
+      renderAll();
+    });
+
+    // Post-login Cloud Storage onboarding banner
+    $('btn-onboard-gdrive')?.addEventListener('click', () => {
+      if (state.password && VaultGoogleDrive.getConfiguredClientId(state.vault?.settings)) {
+        connectAndSyncGoogleDrive();
+      } else {
+        state.activeTab = 'security';
+        renderAll();
+        setTimeout(() => $('panel-gdrive-sync')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+      }
+    });
+    $('btn-onboard-sync-options')?.addEventListener('click', () => {
+      state.activeTab = 'security';
+      renderAll();
+    });
+    $('btn-onboard-dismiss')?.addEventListener('click', async () => {
+      if (state.vault) {
+        state.vault.settings.storageSetupDismissed = true;
+        await persistVault({ pushIfEnabled: false });
+        renderAll();
+        showToast('Keeping vault local for now. You can link Google Drive anytime under Security & Cloud Sync.');
+      }
+    });
 
     // Navigation Tabs
     document.querySelectorAll('.nav-tab').forEach((tab) => {
@@ -2512,8 +2907,15 @@
     initTheme();
     populateSelects();
     wireEvents();
+    const requirePw =
+      Boolean(global.ARMORY_CONFIG?.requirePasswordOnStart) &&
+      VaultCrypto.isCryptoAvailable() &&
+      window.location.protocol !== 'file:';
+
     if (VaultStorage.hasLocalVault()) {
       showGateView('unlock');
+    } else if (requirePw) {
+      showGateView('setup');
     } else {
       const savedOpen = VaultStorage.getOpenVaultData() || VaultStorage.createEmptyVaultData();
       await enterUnlockedApp(savedOpen, null);

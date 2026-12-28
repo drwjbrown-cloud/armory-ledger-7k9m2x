@@ -16,7 +16,7 @@
   <!-- ======================================================================
        VAULT GATE (First-Time Password Setup & Lock Screen)
        ====================================================================== -->
-  <main id="vault-gate" class="vault-gate hidden" aria-label="Vault access">
+  <div id="vault-gate" class="vault-gate hidden" role="region" aria-label="Vault access">
     <section class="vault-card">
       <div class="vault-brand">
         <div class="vault-emblem" aria-hidden="true">
@@ -35,7 +35,7 @@
       <!-- Mode: First-time password setup -->
       <div id="gate-setup-view" class="hidden">
         <p class="vault-intro">
-          Create your personal master password to initialize an encrypted vault. Your inventory starts completely empty and is encrypted locally with <strong>AES-256-GCM</strong> before saving or syncing to GitHub.
+          Create your personal master password to initialize your encrypted vault. Your inventory starts completely empty and is encrypted locally with <strong>AES-256-GCM</strong>. Right after login, you can optionally link your <strong>Google Drive</strong> for automatic anywhere access.
         </p>
 
         <form id="form-setup-vault" class="vault-form" autocomplete="off">
@@ -71,15 +71,16 @@
         </form>
 
         <div class="vault-alt-actions">
-          <button id="btn-gate-import-file" type="button" class="btn btn-ghost btn-sm">Restore from Backup File</button>
-          <button id="btn-gate-pull-github" type="button" class="btn btn-ghost btn-sm">Open Vault from GitHub</button>
+          <button id="btn-gate-pull-gdrive" type="button" class="btn btn-ghost btn-sm">Open from Google Drive</button>
+          <button id="btn-gate-import-file" type="button" class="btn btn-ghost btn-sm">Restore Backup File</button>
+          <button id="btn-gate-pull-github" type="button" class="btn btn-ghost btn-sm">Open from GitHub</button>
         </div>
       </div>
 
       <!-- Mode: Unlock existing vault -->
       <div id="gate-unlock-view" class="hidden">
         <p class="vault-intro">
-          Enter your master password to decrypt your firearms inventory in memory.
+          Enter your master password to decrypt your firearms inventory in memory. Your password never expires.
           <span id="gate-vault-timestamp" class="field-hint" style="display:block;margin-top:0.25rem;"></span>
         </p>
 
@@ -102,6 +103,7 @@
         </form>
 
         <div class="vault-alt-actions">
+          <button id="btn-unlock-pull-gdrive" type="button" class="btn btn-ghost btn-sm">Open from Google Drive</button>
           <button id="btn-unlock-import-file" type="button" class="btn btn-ghost btn-sm">Restore Backup File</button>
           <button id="btn-unlock-pull-github" type="button" class="btn btn-ghost btn-sm">Pull from GitHub</button>
           <button id="btn-unlock-reset" type="button" class="btn btn-ghost btn-sm" style="color:var(--status-danger);">Reset Local Vault</button>
@@ -136,7 +138,7 @@
             </div>
           </div>
           <div class="field-group">
-            <label class="field-label" for="gh-gate-token">GitHub Fine-Grained Token (PAT)</label>
+            <label class="field-label" for="gh-gate-token">GitHub Personal Access Token</label>
             <input id="gh-gate-token" type="password" class="input" placeholder="github_pat_..." required />
             <span class="field-hint">Needs Contents (Read &amp; Write) permission on your private data repo only.</span>
           </div>
@@ -157,17 +159,17 @@
       <div class="vault-security-strip">
         <div class="security-item">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-          <span><strong>Client-Side Encryption:</strong> PBKDF2-SHA256 (600,000 rounds) + AES-256-GCM. Your password is never stored or transmitted.</span>
+          <span><strong>Client-Side Encryption:</strong> PBKDF2-SHA256 (600,000 rounds) + AES-256-GCM. Your password is never stored, transmitted, or expired.</span>
         </div>
         <div class="security-item">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-          <span><strong>Portable Everywhere:</strong> Works offline, syncs encrypted across devices via GitHub, and exports clean backups.</span>
+          <span><strong>Anywhere Sync:</strong> Link your personal Google Drive or a private GitHub repo, or use portable encrypted backups.</span>
         </div>
       </div>
 
       <input id="gate-file-input" type="file" accept=".json,.enc.json,.armoryvault" class="hidden" />
     </section>
-  </main>
+  </div>
 
   <!-- ======================================================================
        UNLOCKED APPLICATION SHELL
@@ -234,14 +236,39 @@
             <span>Insurance &amp; Reports</span>
           </button>
           <button type="button" class="nav-tab" data-tab="security" id="tab-btn-security">
-            <span>Vault Security &amp; GitHub Sync</span>
+            <span>Security &amp; Cloud Sync</span>
           </button>
         </div>
       </nav>
     </header>
 
     <main class="main-content">
-      <!-- Pending 90-Day GitHub Actions Updates Notice -->
+      <!-- Auto-Applied 90-Day Market Updates Summary Banner -->
+      <div id="auto-applied-banner" class="notice-banner hidden">
+        <div class="notice-banner-text">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+          <span id="auto-applied-text">Market values were automatically updated upon login.</span>
+        </div>
+        <div class="notice-banner-actions">
+          <button id="btn-view-auto-applied" type="button" class="btn btn-sm">View Changes</button>
+          <button id="btn-dismiss-auto-applied" type="button" class="btn btn-ghost btn-sm">Dismiss</button>
+        </div>
+      </div>
+
+      <!-- Post-Login Cloud Storage Setup Banner (Google Drive / GitHub / Local) -->
+      <div id="storage-onboarding-banner" class="notice-banner hidden">
+        <div class="notice-banner-text">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
+          <span><strong>Access Your Vault Anywhere:</strong> Link your personal <strong>Google Drive</strong> (or a private GitHub repo) to keep an encrypted copy synced across your phone, tablet, and computer.</span>
+        </div>
+        <div class="notice-banner-actions">
+          <button id="btn-onboard-gdrive" type="button" class="btn btn-primary btn-sm">Link Google Drive</button>
+          <button id="btn-onboard-sync-options" type="button" class="btn btn-sm">Other Sync Options</button>
+          <button id="btn-onboard-dismiss" type="button" class="btn btn-ghost btn-sm">Keep Local Only</button>
+        </div>
+      </div>
+
+      <!-- Pending 90-Day GitHub Actions Updates Notice (when manual review is chosen) -->
       <div id="pending-updates-banner" class="notice-banner hidden">
         <div class="notice-banner-text">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
@@ -554,9 +581,18 @@
   <!-- Toast Notification Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
+  <script>
+    // Deployment configuration (for live GitHub Pages launch, set requirePasswordOnStart: true
+    // and optionally add your free Google OAuth Web Client ID for one-click owner Google Drive sync)
+    window.ARMORY_CONFIG = {
+      requirePasswordOnStart: false,
+      googleClientId: '',
+    };
+  </script>
   <script src="./js/crypto.js"></script>
   <script src="./js/valuation.js"></script>
   <script src="./js/storage.js"></script>
+  <script src="./js/gdrive-sync.js"></script>
   <script src="./js/app.js"></script>
 </body>
 </html>

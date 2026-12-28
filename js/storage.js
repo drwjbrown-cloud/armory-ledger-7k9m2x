@@ -88,8 +88,16 @@
       settings: {
         ownerLabel: '',
         valuationIntervalDays: 90,
+        autoApplyValuationsOnLogin: true,
         autoLockMinutes: 15,
         maskSerialsByDefault: false,
+        storageSetupDismissed: false,
+        googleDriveSync: {
+          enabled: false,
+          clientId: '',
+          accountEmail: '',
+          autoPushOnSave: true,
+        },
         githubSync: {
           enabled: false,
           owner: '',

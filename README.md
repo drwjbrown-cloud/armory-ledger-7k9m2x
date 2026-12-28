@@ -41,15 +41,23 @@ To combine **unlisted web access from anywhere** with **maximum privacy for your
 4. `robots.txt` (`Disallow: /`) and `<meta name="robots" content="noindex, nofollow">` are preconfigured to prevent search engine indexing.
 5. **Important:** Never commit real firearms data or plaintext exports to the public Pages repository—only the empty app code and (optionally) the non-identifying `data/valuation-watchlist.json`.
 
-### Step 2: Create a Private Encrypted Data Repository (for Multi-Device Sync)
+### Step 2: Enable Anywhere-Access Sync (Choose Google Drive OR Private GitHub Repo)
+
+#### Option A (Recommended for Everyday Owners): Owner's Own Google Drive Sync
+The owner can link their own personal Google Drive directly after entering their Master Password—creating one AES-256 encrypted file (`armory-ledger-vault.enc.json`) using Google's minimal `drive.file` permission (the app cannot see any other Drive files).
+
+**One-time free host setup (2 minutes, no billing or credit card required):**
+1. Go to [Google Cloud Console → Credentials](https://console.cloud.google.com/apis/credentials) and create (or select) a free project.
+2. Enable the **Google Drive API** under *APIs & Services → Library*.
+3. Under *OAuth consent screen*, select **External**, fill in an app name (`Armory Ledger`), add the `https://www.googleapis.com/auth/drive.file` scope, and add the owner's Gmail address under **Test users** (or publish).
+4. Under *Credentials → Create Credentials → OAuth client ID*, select **Web application**, and add your GitHub Pages origin (`https://<your-username>.github.io`) under **Authorized JavaScript origins**.
+5. Copy the generated Client ID (`xxxx.apps.googleusercontent.com`) into `window.ARMORY_CONFIG.googleClientId` near the bottom of `index.html` (and set `requirePasswordOnStart: true` before publishing).
+6. Now when the owner opens the unlisted webpage and sets their password, they simply click **Link Google Drive** and sign in with their personal Google account—zero technical configuration needed!
+
+#### Option B (Alternative): Private Encrypted GitHub Data Repository
 1. Create a **Private** GitHub repository (e.g., `armory-vault-data`).
-2. In GitHub → **Settings → Developer settings → Personal access tokens → Fine-grained tokens**, create a token scoped **only** to:
-   - Your private data repository (`armory-vault-data`) → **Contents: Read and write**
-   - (Optional) Your app repository → **Contents: Read and write** (so you can push the privacy-safe `data/valuation-watchlist.json` in one click)
-3. Open your unlisted Armory Ledger URL, choose your **Master Password**, go to **Vault Security & GitHub Sync**, and enter your GitHub username, private repo name, and fine-grained token.
-   - Your token is stored **encrypted inside your vault**—never in source code.
-   - Every time you save or click **Sync GitHub**, your browser encrypts the entire inventory locally with AES-256-GCM and pushes only ciphertext (`vault.enc.json`) to your private repo.
-4. On any new phone, tablet, or computer, open your unlisted URL, click **Open Vault from GitHub**, enter your repo + token + Master Password, and your full inventory unlocks immediately.
+2. Create a GitHub Personal Access Token scoped **only** to your private data repo (and optionally your app repo for pushing the watchlist).
+3. Under **Security & Cloud Sync**, enter your GitHub username, private repo name, and token. Every save pushes only AES-256-GCM ciphertext (`vault.enc.json`).
 
 ### Step 3: Enable Automated 90-Day Background Market Value Research
 1. Inside Armory Ledger, open the **90-Day Valuations** tab and click **Push Watchlist to GitHub** (or download `valuation-watchlist.json` and place it at `data/valuation-watchlist.json` in your app repository).
@@ -58,7 +66,10 @@ To combine **unlisted web access from anywhere** with **maximum privacy for your
    - **`GEMINI_API_KEY`** (recommended — uses Gemini 2.5 Flash with live Google Search grounding to check current TrueGunValue / GunBroker / secondary market comps), **or**
    - **`OPENAI_API_KEY`** (optional fallback).
 3. In the **Actions** tab, enable workflows. The **90-Day Background Market Valuation Research** workflow runs automatically every Sunday at 06:00 UTC and updates any firearm whose last research date is ≥ 90 days old (you can also trigger it anytime via **Run workflow**).
-4. Next time you open and unlock Armory Ledger, click **Review & Apply** on the banner to log the updated market values into your encrypted vault history.
+4. **Automatic Update on Login:** Next time the owner unlocks Armory Ledger, updated market values apply automatically to their firearms (preserving prior values in each firearm's valuation history chart) and show a summary banner with a **View Changes** button.
+
+### Handing Off to the Owner
+Share the unlisted GitHub Pages URL along with [OWNERS-QUICK-START-GUIDE.md](./OWNERS-QUICK-START-GUIDE.md) (plain-English instructions with no technical jargon).
 
 ---
 
