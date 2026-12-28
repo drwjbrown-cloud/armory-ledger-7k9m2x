@@ -51,9 +51,11 @@ Right after you log in for the first time, a banner at the top invites you to ch
 
 ## 4. How the 90-Day Market Value Updates Work
 
-- Armory Ledger automatically tracks a **90-day market value cycle** for every firearm you currently own.
-- Every 90 days, the background market research process checks current US secondary market prices using **only** the firearm's Make, Model, Caliber, and Condition—**never** your serial number, purchase price, or personal notes.
-- **Automatic Update When You Log In:** The next time you open the webpage and enter your Master Password after a 90-day refresh, your firearms' **Current Market Values** update automatically and a brief green banner at the top lets you click **View Changes** to see what went up or down. Previous prices stay saved in each firearm's **Valuation History chart** so you can watch value trends over the years.
+- **Each firearm has its own 90-day clock:** When you add a firearm, its 90-day countdown begins on the date you enter it (or whatever Last Researched Date you choose). Different firearms—and different people using the webpage—all stay on their own independent 90-day schedules.
+- **Weekly Sunday Background Check:** Every **Sunday morning** (6:00 AM UTC), the automated background checker reviews the calendar for any firearm that has reached **90 days or more** since its last check.
+  - Firearms under 90 days are skipped until their own 90-day mark arrives.
+  - Once a firearm reaches Day 90, its updated market price is researched on the very next Sunday using **only** the firearm's Make, Model, Caliber, and Condition—**never** your serial number, purchase price, or personal notes.
+- **Automatic Update When You Log In:** The next time you open the webpage and enter your Master Password after that Sunday refresh, your firearms' **Current Market Values** update automatically and a brief banner at the top lets you click **View Changes** to see what went up or down. Previous prices stay saved in each firearm's **Valuation History chart** so you can watch value trends over the years.
 - **Spot-Checking Anytime:** Inside any firearm's detail panel (or in the **90-Day Valuations** tab), you can also click direct lookup buttons for **TrueGunValue**, **GunBroker Completed Sales**, and **GunsInternational**, or click **Log Market Check** to enter an appraisal yourself.
 
 ---

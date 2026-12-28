@@ -582,10 +582,11 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script>
-    // Deployment configuration (for live GitHub Pages launch, set requirePasswordOnStart: true
-    // and optionally add your free Google OAuth Web Client ID for one-click owner Google Drive sync)
+    // Live HTTPS deployment configuration:
+    // - requirePasswordOnStart: true ensures each owner creates and enters their own Master Password on GitHub Pages
+    // - googleClientId: paste your free Google OAuth Web Client ID to enable one-click owner Google Drive sync
     window.ARMORY_CONFIG = {
-      requirePasswordOnStart: false,
+      requirePasswordOnStart: true,
       googleClientId: '',
     };
   </script>
