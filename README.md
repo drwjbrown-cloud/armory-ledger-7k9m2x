@@ -44,15 +44,33 @@ To combine **unlisted web access from anywhere** with **maximum privacy for your
 ### Step 2: Enable Anywhere-Access Sync (Choose Google Drive OR Private GitHub Repo)
 
 #### Option A (Recommended for Everyday Owners): Owner's Own Google Drive Sync
-The owner can link their own personal Google Drive directly after entering their Master Password—creating one AES-256 encrypted file (`armory-ledger-vault.enc.json`) using Google's minimal `drive.file` permission (the app cannot see any other Drive files).
+Each user can link their own personal Google Drive directly after entering their Master Password—creating one AES-256 encrypted file (`armory-ledger-vault.enc.json`) using Google's minimal, non-sensitive `drive.file` permission (the app cannot see any other Drive files).
 
-**One-time free host setup (2 minutes, no billing or credit card required):**
-1. Go to [Google Cloud Console → Credentials](https://console.cloud.google.com/apis/credentials) and create (or select) a free project.
-2. Enable the **Google Drive API** under *APIs & Services → Library*.
-3. Under *OAuth consent screen*, select **External**, fill in an app name (`Armory Ledger`), add the `https://www.googleapis.com/auth/drive.file` scope, and add the owner's Gmail address under **Test users** (or publish).
-4. Under *Credentials → Create Credentials → OAuth client ID*, select **Web application**, and add your GitHub Pages origin (`https://<your-username>.github.io`) under **Authorized JavaScript origins**.
-5. Copy the generated Client ID (`xxxx.apps.googleusercontent.com`) into `window.ARMORY_CONFIG.googleClientId` near the bottom of `index.html` (and set `requirePasswordOnStart: true` before publishing).
-6. Now when the owner opens the unlisted webpage and sets their password, they simply click **Link Google Drive** and sign in with their personal Google account—zero technical configuration needed!
+**One-time free host setup in Google Cloud Console (no billing or credit card required):**
+1. Go to [Google Cloud Console](https://console.cloud.google.com/) and create (or select) a free project (for example, `Armory Ledger`).
+2. **Enable the Google Drive API (Required!):**
+   - Search for **`Google Drive API`** in the top search bar (or visit `https://console.cloud.google.com/apis/library/drive.googleapis.com`), open it, and click **Enable**.
+   - *Important:* Skipping this step causes a `Google Drive API has not been used in project ... or it is disabled` error when users connect.
+3. **Configure Google Auth Platform (`Menu → Google Auth platform → Overview`):**
+   - Click **Get Started**, enter your App name (`Armory Ledger`), User support email, select **External** audience, enter your developer contact email, agree to the policy, and click **Create**.
+4. **Complete Branding (`Google Auth platform → Branding`) — required to unlock Publish App:**
+   - Under **App domain**, fill in:
+     - **Application home page:** `https://<your-username>.github.io/<unlisted-repo-name>/`
+     - **Application privacy policy link:** `https://<your-username>.github.io/<unlisted-repo-name>/privacy.html` *(included in this repo!)*
+     - **Authorized domains:** add `<your-username>.github.io` (or `github.io`)
+   - Click **Save**.
+5. **Declare Scope (`Google Auth platform → Data Access`):**
+   - Click **Add or remove scopes**, add `https://www.googleapis.com/auth/drive.file`, click **Update**, then **Save**.
+6. **Publish or Add Test Users (`Google Auth platform → Audience`):**
+   - Refresh the page and click **Publish app → Confirm** (switches status to **In production** so any user you share the link with can connect without being added manually; no Google verification review is required for the non-sensitive `drive.file` scope).
+   - *(Alternatively, to stay in Testing mode, scroll to **Test users**, click **+ Add users**, add each user's Gmail address, and click **Save**.)*
+7. **Create OAuth Web Client ID (`Google Auth platform → Clients`):**
+   - Click **+ Create client** → **Application type:** `Web application` → **Name:** `Armory Ledger Web`.
+   - Under **Authorized JavaScript origins**, click **+ Add URI** and enter `https://<your-username>.github.io` *(no trailing slash)*.
+   - Click **Create** and copy the **Client ID** (`xxxx.apps.googleusercontent.com`; the Client Secret is not used).
+8. **Configure `index.html`:**
+   - Paste the Client ID into `window.ARMORY_CONFIG.googleClientId` near the bottom of `index.html`, confirm `requirePasswordOnStart: true`, commit, and push to `main`.
+   - Wait ~1–2 minutes for Google API enablement to propagate before testing **Link Google Drive**.
 
 #### Option B (Alternative): Private Encrypted GitHub Data Repository
 1. Create a **Private** GitHub repository (e.g., `armory-vault-data`).
