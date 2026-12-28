@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Privacy Policy — Armory Ledger</title>
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <main style="max-width:740px;margin:2.5rem auto;padding:0 1.25rem 3rem;">
+    <article class="panel">
+      <div class="panel-header">
+        <div>
+          <h1 class="panel-title" style="font-size:1.5rem;">Armory Ledger — Privacy Policy</h1>
+          <p class="panel-subtitle">Last updated: December 2026</p>
+        </div>
+        <a href="./" class="btn btn-sm">Back to App</a>
+      </div>
+      <div class="panel-body stack" style="gap:1.1rem;font-size:0.93rem;color:var(--ink-secondary);line-height:1.65;">
+        <section>
+          <h2 style="font-size:1.05rem;margin-bottom:0.35rem;">1. Zero-Knowledge Client-Side Architecture</h2>
+          <p>Armory Ledger is a static, client-side web utility. All inventory entries, serial numbers, accessories, notes, and photos are encrypted inside your own web browser using AES-256-GCM with a Master Password known only to you. We do not operate a central database, and we never receive, collect, store, or view your password or unencrypted inventory.</p>
+        </section>
+        <section>
+          <h2 style="font-size:1.05rem;margin-bottom:0.35rem;">2. Google Drive Integration (Optional)</h2>
+          <p>If you choose to link your personal Google Drive, Armory Ledger requests only Google's least-privilege <code class="mono">https://www.googleapis.com/auth/drive.file</code> scope. This permission allows the application to create, read, and update only its single encrypted vault file (<code class="mono">armory-ledger-vault.enc.json</code>) in your own Google Drive. The application cannot access, list, or modify any other files in your Google Drive, and it never shares Google user data with third parties.</p>
+        </section>
+        <section>
+          <h2 style="font-size:1.05rem;margin-bottom:0.35rem;">3. Local Storage &amp; Data Deletion</h2>
+          <p>Your encrypted vault is stored locally in your browser and, if linked, inside your own Google Drive or private repository. You retain full ownership and control and may delete your local data or remove the encrypted file from your Google Drive at any time.</p>
+        </section>
+        <section>
+          <h2 style="font-size:1.05rem;margin-bottom:0.35rem;">4. Contact</h2>
+          <p>For questions about this personal utility, contact the site administrator who shared this link with you.</p>
+        </section>
+      </div>
+    </article>
+  </main>
+</body>
+</html>
