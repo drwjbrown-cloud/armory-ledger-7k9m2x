@@ -1,0 +1,50 @@
+name: 90-Day Background Market Valuation Research
+
+on:
+  schedule:
+    # Checks weekly (Sundays at 06:00 UTC) and researches any firearm >= 90 days since its last check.
+    - cron: '0 6 * * 0'
+  workflow_dispatch:
+    inputs:
+      force_refresh:
+        description: 'Force research all watchlist items regardless of 90-day interval'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+
+permissions:
+  contents: write
+
+jobs:
+  research-market-values:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run 90-day market value research
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          FORCE_REFRESH: ${{ github.event.inputs.force_refresh || 'false' }}
+        run: node scripts/research-market-values.mjs
+
+      - name: Commit updated market valuations
+        run: |
+          git config user.name "Armory Ledger Bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/market-valuations.json data/valuation-watchlist.json
+          if git diff --staged --quiet; then
+            echo "No valuation updates needed at this time."
+          else
+            git commit -m "chore(valuations): automated 90-day market value refresh ($(date -u +%Y-%m-%d))"
+            git push
+          fi

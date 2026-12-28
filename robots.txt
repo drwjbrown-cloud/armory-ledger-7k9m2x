@@ -1,0 +1,3 @@
+# Prevent search engines from indexing this unlisted inventory resource
+User-agent: *
+Disallow: /

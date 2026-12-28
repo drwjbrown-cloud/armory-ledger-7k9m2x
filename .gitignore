@@ -1,0 +1,9 @@
+# Never commit plaintext backups or local secrets
+*.csv
+*.pdf
+*-plaintext.json
+.env
+.env.local
+node_modules/
+.DS_Store
+Thumbs.db

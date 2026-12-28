@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "description": "Privacy-safe market valuation watchlist. Contains ONLY non-identifying firearm model/condition attributes for automated 90-day market value research. Never store serial numbers, purchase dates, or owner details here.",
+  "intervalDays": 90,
+  "updatedAt": null,
+  "items": []
+}

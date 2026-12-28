@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet" />
+  <meta name="description" content="Armory Ledger — Private, password-encrypted firearms inventory, accessories catalog, and 90-day market valuation ledger." />
+  <title>Armory Ledger — Private Firearms Inventory &amp; Valuation Vault</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%238F6329'/%3E%3Cpath d='M16 6l8 3.5v6.2c0 5.1-3.4 9.2-8 10.8-4.6-1.6-8-5.7-8-10.8V9.5L16 6z' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <!-- ======================================================================
+       VAULT GATE (First-Time Password Setup & Lock Screen)
+       ====================================================================== -->
+  <main id="vault-gate" class="vault-gate" aria-label="Vault access">
+    <section class="vault-card">
+      <div class="vault-brand">
+        <div class="vault-emblem" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            <circle cx="12" cy="16" r="1.2"></circle>
+          </svg>
+        </div>
+        <div>
+          <h1>Armory Ledger</h1>
+          <p>Zero-Knowledge Firearms Inventory &amp; 90-Day Valuation Vault</p>
+        </div>
+      </div>
+
+      <!-- Mode: First-time password setup -->
+      <div id="gate-setup-view" class="hidden">
+        <p class="vault-intro">
+          Create your personal master password to initialize an encrypted vault. Your inventory starts completely empty and is encrypted locally with <strong>AES-256-GCM</strong> before saving or syncing to GitHub.
+        </p>
+
+        <form id="form-setup-vault" class="vault-form" autocomplete="off">
+          <div class="field-group">
+            <label class="field-label" for="setup-password">
+              <span>Choose Master Password</span>
+              <span id="setup-strength-label" class="field-hint"></span>
+            </label>
+            <div class="input-with-action">
+              <input id="setup-password" type="password" class="input" placeholder="Enter a strong passphrase (min 8 chars)" required minlength="8" autocomplete="new-password" />
+              <button type="button" class="input-action-btn" data-toggle-pw="setup-password" aria-label="Toggle password visibility">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+            <div class="strength-meter"><div id="setup-strength-fill" class="strength-fill"></div></div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="setup-password-confirm">Confirm Master Password</label>
+            <div class="input-with-action">
+              <input id="setup-password-confirm" type="password" class="input" placeholder="Re-enter your passphrase" required minlength="8" autocomplete="new-password" />
+              <button type="button" class="input-action-btn" data-toggle-pw="setup-password-confirm" aria-label="Toggle password visibility">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div id="setup-error" class="alert-inline alert-danger hidden" role="alert"></div>
+
+          <button id="btn-create-vault" type="submit" class="btn btn-primary" style="width:100%;padding:0.7rem;">
+            Initialize Encrypted Vault
+          </button>
+        </form>
+
+        <div class="vault-alt-actions">
+          <button id="btn-gate-import-file" type="button" class="btn btn-ghost btn-sm">Restore from Backup File</button>
+          <button id="btn-gate-pull-github" type="button" class="btn btn-ghost btn-sm">Open Vault from GitHub</button>
+        </div>
+      </div>
+
+      <!-- Mode: Unlock existing vault -->
+      <div id="gate-unlock-view" class="hidden">
+        <p class="vault-intro">
+          Enter your master password to decrypt your firearms inventory in memory.
+          <span id="gate-vault-timestamp" class="field-hint" style="display:block;margin-top:0.25rem;"></span>
+        </p>
+
+        <form id="form-unlock-vault" class="vault-form" autocomplete="off">
+          <div class="field-group">
+            <label class="field-label" for="unlock-password">Master Password</label>
+            <div class="input-with-action">
+              <input id="unlock-password" type="password" class="input" placeholder="Enter your vault password" required autocomplete="current-password" />
+              <button type="button" class="input-action-btn" data-toggle-pw="unlock-password" aria-label="Toggle password visibility">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div id="unlock-error" class="alert-inline alert-danger hidden" role="alert"></div>
+
+          <button id="btn-unlock-vault" type="submit" class="btn btn-primary" style="width:100%;padding:0.7rem;">
+            Unlock Vault
+          </button>
+        </form>
+
+        <div class="vault-alt-actions">
+          <button id="btn-unlock-import-file" type="button" class="btn btn-ghost btn-sm">Restore Backup File</button>
+          <button id="btn-unlock-pull-github" type="button" class="btn btn-ghost btn-sm">Pull from GitHub</button>
+          <button id="btn-unlock-reset" type="button" class="btn btn-ghost btn-sm" style="color:var(--status-danger);">Reset Local Vault</button>
+        </div>
+      </div>
+
+      <!-- Mode: Pull encrypted vault from GitHub on a new device -->
+      <div id="gate-github-view" class="hidden">
+        <p class="vault-intro">
+          Fetch your encrypted <code class="mono">vault.enc.json</code> directly from a private GitHub repository and unlock it on this device.
+        </p>
+
+        <form id="form-gate-github" class="vault-form" autocomplete="off">
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label class="field-label" for="gh-gate-owner">GitHub Username</label>
+              <input id="gh-gate-owner" type="text" class="input" placeholder="your-username" required />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="gh-gate-repo">Private Data Repo</label>
+              <input id="gh-gate-repo" type="text" class="input" placeholder="armory-vault-data" required />
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label class="field-label" for="gh-gate-branch">Branch</label>
+              <input id="gh-gate-branch" type="text" class="input" value="main" required />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="gh-gate-path">Vault File Path</label>
+              <input id="gh-gate-path" type="text" class="input" value="vault.enc.json" required />
+            </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="gh-gate-token">GitHub Fine-Grained Token (PAT)</label>
+            <input id="gh-gate-token" type="password" class="input" placeholder="github_pat_..." required />
+            <span class="field-hint">Needs Contents (Read &amp; Write) permission on your private data repo only.</span>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="gh-gate-password">Vault Master Password</label>
+            <input id="gh-gate-password" type="password" class="input" placeholder="Master password to decrypt vault" required />
+          </div>
+
+          <div id="gh-gate-error" class="alert-inline alert-danger hidden" role="alert"></div>
+
+          <div style="display:flex;gap:0.5rem;">
+            <button id="btn-gate-github-back" type="button" class="btn" style="flex:1;">Back</button>
+            <button id="btn-gate-github-submit" type="submit" class="btn btn-primary" style="flex:2;">Fetch &amp; Unlock</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="vault-security-strip">
+        <div class="security-item">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span><strong>Client-Side Encryption:</strong> PBKDF2-SHA256 (600,000 rounds) + AES-256-GCM. Your password is never stored or transmitted.</span>
+        </div>
+        <div class="security-item">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          <span><strong>Portable Everywhere:</strong> Works offline, syncs encrypted across devices via GitHub, and exports clean backups.</span>
+        </div>
+      </div>
+
+      <input id="gate-file-input" type="file" accept=".json,.enc.json,.armoryvault" class="hidden" />
+    </section>
+  </main>
+
+  <!-- ======================================================================
+       UNLOCKED APPLICATION SHELL
+       ====================================================================== -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand-lockup">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          </div>
+          <div>
+            <div class="brand-title">Armory Ledger</div>
+            <div class="brand-subtitle">
+              <span id="header-owner-label">Encrypted Personal Vault</span>
+              <span aria-hidden="true">·</span>
+              <span id="header-sync-status">Local AES-256</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="btn-sync-quick" type="button" class="btn btn-sm hidden" title="Push/Pull Encrypted Vault with GitHub">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            <span>Sync GitHub</span>
+          </button>
+
+          <button id="btn-toggle-mask" type="button" class="btn btn-sm" title="Mask or reveal serial numbers on screen">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+            <span id="mask-btn-label">Mask Serials</span>
+          </button>
+
+          <button id="btn-toggle-theme" type="button" class="btn btn-icon" title="Switch light / dark vault theme" aria-label="Switch light or dark theme">
+            <svg id="theme-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+
+          <button id="btn-lock-vault" type="button" class="btn btn-sm" title="Lock vault immediately">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>Lock</span>
+          </button>
+
+          <button id="btn-add-firearm" type="button" class="btn btn-primary btn-sm">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>Add Firearm</span>
+          </button>
+        </div>
+      </div>
+
+      <nav class="nav-strip" aria-label="Primary sections">
+        <div class="nav-inner">
+          <button type="button" class="nav-tab active" data-tab="inventory" id="tab-btn-inventory">
+            <span>Inventory Ledger</span>
+            <span id="tab-count-inventory" class="tab-count">0</span>
+          </button>
+          <button type="button" class="nav-tab" data-tab="valuations" id="tab-btn-valuations">
+            <span>90-Day Valuations</span>
+            <span id="tab-count-due" class="tab-count">0</span>
+          </button>
+          <button type="button" class="nav-tab" data-tab="accessories" id="tab-btn-accessories">
+            <span>Accessories &amp; Gear</span>
+            <span id="tab-count-accessories" class="tab-count">0</span>
+          </button>
+          <button type="button" class="nav-tab" data-tab="reports" id="tab-btn-reports">
+            <span>Insurance &amp; Reports</span>
+          </button>
+          <button type="button" class="nav-tab" data-tab="security" id="tab-btn-security">
+            <span>Vault Security &amp; GitHub Sync</span>
+          </button>
+        </div>
+      </nav>
+    </header>
+
+    <main class="main-content">
+      <!-- Pending 90-Day GitHub Actions Updates Notice -->
+      <div id="pending-updates-banner" class="notice-banner hidden">
+        <div class="notice-banner-text">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+          <span id="pending-updates-text">New 90-day automated market valuations are ready to review.</span>
+        </div>
+        <div class="notice-banner-actions">
+          <button id="btn-review-pending-updates" type="button" class="btn btn-primary btn-sm">Review &amp; Apply</button>
+        </div>
+      </div>
+
+      <!-- Demo Data Active Notice -->
+      <div id="demo-banner" class="notice-banner hidden">
+        <div class="notice-banner-text">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          <span><strong>Sample Demo Collection Active:</strong> Explore every feature freely. When you're ready to enter your real firearms, clear the sample entries in one click.</span>
+        </div>
+        <div class="notice-banner-actions">
+          <button id="btn-clear-demo-banner" type="button" class="btn btn-sm">Clear Sample Data</button>
+        </div>
+      </div>
+
+      <!-- Portfolio Summary Strip -->
+      <section class="summary-strip" aria-label="Collection summary">
+        <div class="summary-cell">
+          <span class="summary-label">Active Firearms</span>
+          <span id="metric-active-count" class="summary-value">0</span>
+          <span id="metric-active-sub" class="summary-sub">0 categories · 0 sold</span>
+        </div>
+        <div class="summary-cell">
+          <span class="summary-label">Total Cost Basis</span>
+          <span id="metric-cost-basis" class="summary-value">$0</span>
+          <span id="metric-cost-sub" class="summary-sub">Includes $0 in accessories</span>
+        </div>
+        <div class="summary-cell">
+          <span class="summary-label">Est. Market Value</span>
+          <span id="metric-market-value" class="summary-value">$0</span>
+          <span id="metric-market-sub" class="summary-sub">Unrealized equity: $0</span>
+        </div>
+        <div class="summary-cell">
+          <span class="summary-label">90-Day Valuation Cycle</span>
+          <span id="metric-val-health" class="summary-value">Up to Date</span>
+          <span id="metric-val-sub" class="summary-sub">0 overdue · 0 due within 14d</span>
+        </div>
+      </section>
+
+      <!-- TAB 1: INVENTORY LEDGER -->
+      <section id="view-inventory" class="tab-view">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <div class="search-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input id="filter-search" type="search" class="input" placeholder="Search make, model, serial, notes..." />
+            </div>
+            <select id="filter-category" class="select filter-select" aria-label="Filter by weapon category">
+              <option value="ALL">All Categories</option>
+            </select>
+            <select id="filter-status" class="select filter-select" aria-label="Filter by ownership status">
+              <option value="ACTIVE">Active (Owned)</option>
+              <option value="ALL">All Statuses</option>
+              <option value="Sold / Disposed">Sold / Disposed</option>
+              <option value="Consignment">Consignment</option>
+              <option value="Inherited / Gift">Inherited / Gift</option>
+              <option value="NFA Pending">NFA Pending</option>
+            </select>
+            <select id="filter-sort" class="select filter-select" aria-label="Sort inventory">
+              <option value="make-asc">Sort: Make / Model (A–Z)</option>
+              <option value="purchase-desc">Sort: Purchase Date (Newest)</option>
+              <option value="market-desc">Sort: Market Value (High–Low)</option>
+              <option value="cost-desc">Sort: Purchase Price (High–Low)</option>
+              <option value="due-asc">Sort: Valuation Due Soonest</option>
+            </select>
+          </div>
+          <div class="view-toggle" role="group" aria-label="Display layout">
+            <button id="btn-view-table" type="button" class="active">Ledger Table</button>
+            <button id="btn-view-cards" type="button">Cards</button>
+          </div>
+        </div>
+
+        <div id="inventory-container"></div>
+      </section>
+
+      <!-- TAB 2: 90-DAY VALUATIONS -->
+      <section id="view-valuations" class="tab-view hidden">
+        <div id="valuations-container"></div>
+      </section>
+
+      <!-- TAB 3: ACCESSORIES & GEAR -->
+      <section id="view-accessories" class="tab-view hidden">
+        <div id="accessories-container"></div>
+      </section>
+
+      <!-- TAB 4: INSURANCE & REPORTS -->
+      <section id="view-reports" class="tab-view hidden">
+        <div id="reports-container"></div>
+      </section>
+
+      <!-- TAB 5: VAULT SECURITY & GITHUB SYNC -->
+      <section id="view-security" class="tab-view hidden">
+        <div id="security-container"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ======================================================================
+       SLIDE-OVER FIREARM DETAIL DRAWER
+       ====================================================================== -->
+  <div id="detail-drawer-backdrop" class="drawer-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+    <aside class="drawer">
+      <div class="drawer-header">
+        <div>
+          <div id="drawer-badges" style="display:flex;gap:0.4rem;flex-wrap:wrap;margin-bottom:0.4rem;"></div>
+          <h2 id="drawer-title" style="font-family:var(--font-serif);font-size:1.35rem;"></h2>
+          <p id="drawer-subtitle" class="field-hint" style="margin-top:0.2rem;"></p>
+        </div>
+        <button id="btn-close-drawer" type="button" class="btn btn-ghost btn-icon" aria-label="Close detail drawer">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div id="drawer-body" class="drawer-body"></div>
+      <div id="drawer-footer" class="drawer-footer"></div>
+    </aside>
+  </div>
+
+  <!-- ======================================================================
+       ADD / EDIT FIREARM MODAL
+       ====================================================================== -->
+  <div id="firearm-modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="firearm-modal-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="firearm-modal-title">Add Firearm</h2>
+        <button id="btn-close-firearm-modal" type="button" class="btn btn-ghost btn-icon" aria-label="Close modal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="form-firearm" class="modal-body" autocomplete="off">
+        <input id="f-id" type="hidden" />
+
+        <!-- Section 1: Classification & Identity -->
+        <div class="form-section">
+          <div class="form-section-heading">1. Classification &amp; Identification</div>
+          <div class="form-grid-2" style="margin-bottom:0.85rem;">
+            <div class="field-group">
+              <label class="field-label" for="f-category">Weapon Category *</label>
+              <select id="f-category" class="select" required></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="f-status">Ownership Status *</label>
+              <select id="f-status" class="select" required></select>
+            </div>
+          </div>
+          <div class="form-grid-3" style="margin-bottom:0.85rem;">
+            <div class="field-group">
+              <label class="field-label" for="f-make">Manufacturer / Make *</label>
+              <input id="f-make" type="text" class="input" placeholder="e.g., Smith & Wesson" required />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="f-model">Model *</label>
+              <input id="f-model" type="text" class="input" placeholder="e.g., Model 686 Plus" required />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="f-variant">Variant / Trim</label>
+              <input id="f-variant" type="text" class="input" placeholder="e.g., 4&quot; Stainless, MOS" />
+            </div>
+          </div>
+          <div class="form-grid-3">
+            <div class="field-group">
+              <label class="field-label" for="f-caliber">Caliber / Gauge *</label>
+              <input id="f-caliber" type="text" class="input" placeholder="e.g., 9mm Luger, .308 Win" required />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="f-serial">Serial Number *</label>
+              <input id="f-serial" type="text" class="input mono" placeholder="Exact stamped serial" required />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="f-condition">Condition Grade (NRA)</label>
+              <select id="f-condition" class="select"></select>
+            </div>
+          </div>
+          <div class="form-grid-3" style="margin-top:0.85rem;">
+            <div class="field-group">
+              <label class="field-label" for="f-barrel">Barrel Length</label>
+              <input id="f-barrel" type="text" class="input" placeholder="e.g., 4.25&quot;, 16&quot;" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="f-finish">Finish / Material</label>
+              <input id="f-finish" type="text" class="input" placeholder="e.g., Blued, Stainless, FDE" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="f-storage">Storage / Safe Slot</label>
+              <input id="f-storage" type="text" class="input" placeholder="e.g., Main Safe — Shelf 2" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 2: Purchase, Sale & 90-Day Market Valuation -->
+        <div class="form-section">
+          <div class="form-section-heading">2. Acquisition, Disposition &amp; Market Valuation</div>
+          <div class="form-grid-3" style="margin-bottom:0.85rem;">
+            <div class="field-group">
+              <label class="field-label" for="f-purchase-date">Date of Purchase</label>
+              <input id="f-purchase-date" type="date" class="input mono" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="f-purchase-price">Purchasing Price ($)</label>
+              <input id="f-purchase-price" type="number" step="0.01" min="0" class="input mono" placeholder="0.00" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="f-purchased-from">Purchased From / FFL</label>
+              <input id="f-purchased-from" type="text" class="input" placeholder="Dealer or private party" />
+            </div>
+          </div>
+
+          <div class="form-grid-3" style="margin-bottom:0.85rem;">
+            <div class="field-group">
+              <label class="field-label" for="f-market-value">Current Market Value ($)</label>
+              <input id="f-market-value" type="number" step="0.01" min="0" class="input mono" placeholder="0.00" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="f-market-checked">Last Researched Date</label>
+              <input id="f-market-checked" type="date" class="input mono" />
+              <span class="field-hint">Next check auto-scheduled +90 days</span>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="f-market-source">Valuation Source</label>
+              <input id="f-market-source" type="text" class="input" placeholder="TrueGunValue, GunBroker, etc." />
+            </div>
+          </div>
+
+          <div class="form-grid-3">
+            <div class="field-group">
+              <label class="field-label" for="f-selling-price">Selling Price ($)</label>
+              <input id="f-selling-price" type="number" step="0.01" min="0" class="input mono" placeholder="Target or realized sale price" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="f-sold-date">Date Sold (if disposed)</label>
+              <input id="f-sold-date" type="date" class="input mono" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="f-sold-to">Buyer / Transfer FFL</label>
+              <input id="f-sold-to" type="text" class="input" placeholder="FFL # or buyer name" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 3: Accessories -->
+        <div class="form-section">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem;">
+            <div class="form-section-heading" style="margin-bottom:0;">3. Mounted &amp; Dedicated Accessories</div>
+            <button id="btn-add-accessory-row" type="button" class="btn btn-sm">+ Add Accessory</button>
+          </div>
+          <div id="accessories-editor-list"></div>
+          <div class="field-hint">Track optics, weapon lights, holsters, extra magazines, triggers, slings, and NFA suppressors with individual values for accurate insurance totals.</div>
+        </div>
+
+        <!-- Section 4: Comments, Maintenance & Optional Encrypted Photo -->
+        <div class="form-section">
+          <div class="form-section-heading">4. Comments, Provenance &amp; Records</div>
+          <div class="form-grid-2" style="margin-bottom:0.85rem;">
+            <div class="field-group">
+              <label class="field-label" for="f-receipt-ref">Receipt / Form 4473 Ref #</label>
+              <input id="f-receipt-ref" type="text" class="input mono" placeholder="Optional reference ID" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="f-round-count">Estimated Round Count</label>
+              <input id="f-round-count" type="number" min="0" step="1" class="input mono" placeholder="0" />
+            </div>
+          </div>
+
+          <div class="field-group" style="margin-bottom:0.85rem;">
+            <label class="field-label" for="f-comments">Comments &amp; Notes</label>
+            <textarea id="f-comments" class="textarea" placeholder="Zeroing distance, preferred ammo, gunsmith work, provenance, original box/papers, or estate notes..."></textarea>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="f-photo">Reference Photo (Encrypted inside vault)</label>
+            <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+              <input id="f-photo" type="file" accept="image/*" class="input" style="max-width:300px;" />
+              <button id="btn-clear-photo" type="button" class="btn btn-sm btn-ghost hidden">Remove Photo</button>
+            </div>
+            <img id="f-photo-preview" class="photo-preview-img hidden" alt="Firearm reference photo preview" style="margin-top:0.5rem;max-height:150px;" />
+          </div>
+        </div>
+      </form>
+      <div class="modal-footer">
+        <button id="btn-cancel-firearm-modal" type="button" class="btn">Cancel</button>
+        <button id="btn-save-firearm" type="submit" form="form-firearm" class="btn btn-primary">Save to Encrypted Vault</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       GENERIC SECONDARY MODAL (Apply 90-Day Updates / Quick Valuation Check)
+       ====================================================================== -->
+  <div id="secondary-modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="secondary-modal-title">
+    <div id="secondary-modal-box" class="modal modal-sm">
+      <div class="modal-header">
+        <h2 id="secondary-modal-title">Modal</h2>
+        <button id="btn-close-secondary-modal" type="button" class="btn btn-ghost btn-icon" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div id="secondary-modal-body" class="modal-body"></div>
+      <div id="secondary-modal-footer" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- Printable Insurance & Estate Report Root -->
+  <div id="print-report-root" aria-hidden="true"></div>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="./js/crypto.js"></script>
+  <script src="./js/valuation.js"></script>
+  <script src="./js/storage.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
