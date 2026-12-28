@@ -98,14 +98,15 @@
   }
 
   function initTheme() {
-    const saved = localStorage.getItem(VaultStorage.THEME_KEY);
-    const theme = saved || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    const saved = VaultStorage.safeStore.getItem(VaultStorage.THEME_KEY);
+    const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const theme = saved || (prefersDark ? 'dark' : 'light');
     applyTheme(theme);
   }
 
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem(VaultStorage.THEME_KEY, theme);
+    VaultStorage.safeStore.setItem(VaultStorage.THEME_KEY, theme);
     const icon = $('theme-icon');
     if (icon) {
       icon.innerHTML =
@@ -120,7 +121,7 @@
   // =========================================================================
   function resetIdleTimer() {
     if (state.idleTimer) clearTimeout(state.idleTimer);
-    if (!state.unlocked || !state.vault) return;
+    if (!state.unlocked || !state.vault || !state.password) return;
     const mins = Number(state.vault.settings?.autoLockMinutes ?? 15);
     if (mins <= 0) return;
     state.idleTimer = setTimeout(() => {
@@ -136,8 +137,21 @@
   // Vault Encryption & Persistence
   // =========================================================================
   async function persistVault(options = { pushIfEnabled: true }) {
-    if (!state.unlocked || !state.vault || !state.password) return;
+    if (!state.unlocked || !state.vault) return;
     state.vault.updatedAt = new Date().toISOString();
+
+    const gh = state.vault.settings?.githubSync;
+    if (gh?.owner && gh?.repo) {
+      VaultStorage.saveSyncHint(gh);
+    }
+
+    // Concept Review / Open Mode (password deferred until concept approval)
+    if (!state.password) {
+      VaultStorage.saveOpenVaultData(state.vault);
+      return;
+    }
+
+    // Password-Protected AES-256-GCM Mode
     const existingEnv = VaultStorage.getLocalEnvelope();
     const envelope = await VaultCrypto.encryptVault(
       state.vault,
@@ -145,11 +159,6 @@
       existingEnv?.salt || null
     );
     VaultStorage.saveLocalEnvelope(envelope);
-
-    const gh = state.vault.settings?.githubSync;
-    if (gh?.owner && gh?.repo) {
-      VaultStorage.saveSyncHint(gh);
-    }
 
     if (options.pushIfEnabled && gh?.enabled && gh?.autoPushOnSave && gh?.token && gh?.owner && gh?.repo) {
       try {
@@ -208,7 +217,7 @@
     }
   }
 
-  async function enterUnlockedApp(vaultData, password) {
+  async function enterUnlockedApp(vaultData, password = null) {
     state.vault = normalizeVaultData(vaultData);
     state.password = password;
     state.unlocked = true;
@@ -262,6 +271,7 @@
   }
 
   async function checkHostedValuations() {
+    if (window.location.protocol === 'file:') return;
     const doc = await VaultValuation.fetchHostedValuations();
     state.hostedValuationsDoc = doc;
     if (doc && state.vault) {
@@ -277,13 +287,21 @@
   function renderAll() {
     if (!state.unlocked || !state.vault) return;
 
+    const hasPassword = Boolean(state.password);
     const ownerLabel = state.vault.settings?.ownerLabel?.trim();
-    $('header-owner-label').textContent = ownerLabel || 'Encrypted Personal Vault';
+    $('header-owner-label').textContent =
+      ownerLabel || (hasPassword ? 'Encrypted Personal Vault' : 'Concept Review Mode');
 
     const gh = state.vault.settings?.githubSync;
-    const syncReady = Boolean(gh?.enabled && gh?.owner && gh?.repo && gh?.token);
+    const syncReady = Boolean(hasPassword && gh?.enabled && gh?.owner && gh?.repo && gh?.token);
     $('btn-sync-quick').classList.toggle('hidden', !syncReady);
-    updateHeaderStatus(syncReady ? `GitHub Sync: ${gh.owner}/${gh.repo}` : 'Local AES-256 Vault');
+    $('btn-lock-vault').classList.toggle('hidden', !hasPassword);
+
+    if (!hasPassword) {
+      updateHeaderStatus('Password Lock Paused (Set Later)');
+    } else {
+      updateHeaderStatus(syncReady ? `GitHub Sync: ${gh.owner}/${gh.repo}` : 'Local AES-256 Vault');
+    }
 
     $('mask-btn-label').textContent = state.maskSerials ? 'Reveal Serials' : 'Mask Serials';
 
@@ -476,7 +494,7 @@
             <div class="empty-icon" aria-hidden="true">
               <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
             </div>
-            <h2>Your Encrypted Vault Is Ready</h2>
+            <h2>${state.password ? 'Your Encrypted Vault Is Ready' : 'Your Armory Ledger Is Ready'}</h2>
             <p>
               No firearms have been entered yet. Start building your permanent inventory ledger with weapon categorization, serial numbers, purchase &amp; selling prices, accessories, comments, and automated 90-day market valuation tracking.
             </p>
@@ -1062,7 +1080,15 @@
     await persistVault();
     closeFirearmModal();
     renderAll();
-    showToast(existing ? 'Firearm updated and re-encrypted.' : 'Firearm added to encrypted vault.');
+    showToast(
+      existing
+        ? state.password
+          ? 'Firearm updated and re-encrypted.'
+          : 'Firearm updated.'
+        : state.password
+        ? 'Firearm added to encrypted vault.'
+        : 'Firearm added to ledger.'
+    );
   }
 
   function confirmDeleteFirearm(firearmId) {
@@ -1641,17 +1667,18 @@
     const s = state.vault.settings;
     const gh = s.githubSync;
     const hasDemo = state.vault.firearms.some((f) => f.isDemo);
+    const hasPassword = Boolean(state.password);
+    const cryptoReady = VaultCrypto.isCryptoAvailable();
 
-    container.innerHTML = `
-      <div class="stack">
-        <div class="grid-2">
-          <!-- Password Rotation -->
+    const passwordPanelHtml = hasPassword
+      ? `
           <div class="panel">
             <div class="panel-header">
               <div>
-                <h2 class="panel-title">Master Password Management</h2>
-                <p class="panel-subtitle">Re-encrypts your entire vault using a fresh salt and 600,000 PBKDF2-SHA256 iterations.</p>
+                <h2 class="panel-title">Master Password Protection (Active)</h2>
+                <p class="panel-subtitle">Your vault is encrypted with AES-256-GCM (600,000 PBKDF2-SHA256 iterations).</p>
               </div>
+              <span class="badge badge-ok">Protected</span>
             </div>
             <form id="form-change-password" class="panel-body vault-form" autocomplete="off">
               <div class="field-group">
@@ -1667,16 +1694,57 @@
                 <input id="pw-confirm" type="password" class="input" minlength="8" required />
               </div>
               <div id="pw-change-msg" class="alert-inline hidden"></div>
-              <button type="submit" class="btn btn-primary">Update &amp; Re-Encrypt Vault</button>
+              <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+                <button type="submit" class="btn btn-primary">Update &amp; Re-Encrypt Vault</button>
+                <button id="btn-disable-password" type="button" class="btn btn-danger">Pause Password Lock</button>
+              </div>
             </form>
           </div>
+        `
+      : `
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Master Password Protection (Paused for Review)</h2>
+                <p class="panel-subtitle">Open access is enabled while reviewing the concept. Set your password anytime once approved.</p>
+              </div>
+              <span class="badge badge-warn">Not Set Yet</span>
+            </div>
+            <form id="form-enable-password" class="panel-body vault-form" autocomplete="off">
+              ${
+                !cryptoReady
+                  ? `<div class="alert-inline alert-info">
+                      <span><strong>Local File Preview Note:</strong> Your browser disables Web Crypto encryption on local <code class="mono">file://</code> pages. Once hosted on HTTPS (GitHub Pages), setting a password here enables full AES-256-GCM encryption automatically.</span>
+                    </div>`
+                  : `<div class="alert-inline alert-info">
+                      <span>No password is required right now. When you are ready to lock your vault and encrypt all serial numbers, set your master password below.</span>
+                    </div>`
+              }
+              <div class="field-group">
+                <label class="field-label" for="pw-enable-new">Choose Master Password</label>
+                <input id="pw-enable-new" type="password" class="input" placeholder="Minimum 8 characters" minlength="8" required ${!cryptoReady ? 'disabled' : ''} />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="pw-enable-confirm">Confirm Master Password</label>
+                <input id="pw-enable-confirm" type="password" class="input" placeholder="Re-enter password" minlength="8" required ${!cryptoReady ? 'disabled' : ''} />
+              </div>
+              <div id="pw-enable-msg" class="alert-inline hidden"></div>
+              <button type="submit" class="btn btn-primary" ${!cryptoReady ? 'disabled' : ''}>Enable Password &amp; Encrypt Vault</button>
+            </form>
+          </div>
+        `;
+
+    container.innerHTML = `
+      <div class="stack">
+        <div class="grid-2">
+          ${passwordPanelHtml}
 
           <!-- Vault Preferences & Backups -->
           <div class="panel">
             <div class="panel-header">
               <div>
-                <h2 class="panel-title">Vault Preferences &amp; Encrypted Backups</h2>
-                <p class="panel-subtitle">Configure auto-lock, default privacy shield, and offline encrypted backups.</p>
+                <h2 class="panel-title">Vault Preferences &amp; Backups</h2>
+                <p class="panel-subtitle">Configure auto-lock, default privacy shield, and offline backups.</p>
               </div>
             </div>
             <div class="panel-body stack" style="gap:1rem;">
@@ -1702,14 +1770,14 @@
                 </div>
                 <label style="display:flex;align-items:center;gap:0.5rem;font-size:0.86rem;cursor:pointer;">
                   <input id="pref-mask-default" type="checkbox" ${s.maskSerialsByDefault ? 'checked' : ''} />
-                  <span>Mask serial numbers by default on unlock</span>
+                  <span>Mask serial numbers by default</span>
                 </label>
                 <button type="submit" class="btn">Save Preferences</button>
               </form>
 
               <div style="border-top:1px solid var(--border-hairline);padding-top:1rem;display:flex;gap:0.5rem;flex-wrap:wrap;">
-                <button id="btn-download-enc-backup" type="button" class="btn btn-primary btn-sm">Download Encrypted Vault (.enc.json)</button>
-                <button id="btn-restore-enc-backup" type="button" class="btn btn-sm">Restore Encrypted Backup</button>
+                <button id="btn-download-enc-backup" type="button" class="btn btn-primary btn-sm">${hasPassword ? 'Download Encrypted Vault (.enc.json)' : 'Download Vault Backup (.json)'}</button>
+                <button id="btn-restore-enc-backup" type="button" class="btn btn-sm">Restore Backup File</button>
                 <input id="input-restore-backup" type="file" accept=".json,.enc.json,.armoryvault" class="hidden" />
               </div>
             </div>
@@ -1757,9 +1825,9 @@
               </div>
 
               <div class="field-group">
-                <label class="field-label" for="gh-token">Fine-Grained GitHub Personal Access Token (stored encrypted inside your vault)</label>
+                <label class="field-label" for="gh-token">Fine-Grained GitHub Personal Access Token (stored encrypted once password is set)</label>
                 <input id="gh-token" type="password" class="input mono" placeholder="github_pat_..." value="${escapeHtml(gh.token || '')}" />
-                <span class="field-hint">Scope this token ONLY to Contents (Read &amp; Write) on your private data repo and app repo. It is encrypted with your master password and never saved in plaintext.</span>
+                <span class="field-hint">Scope this token ONLY to Contents (Read &amp; Write) on your private data repo and app repo.</span>
               </div>
 
               <div style="display:flex;gap:1.25rem;flex-wrap:wrap;">
@@ -1804,7 +1872,9 @@
 
     $('pref-autolock').value = String(s.autoLockMinutes ?? 15);
 
-    $('form-change-password').addEventListener('submit', handleChangePassword);
+    $('form-change-password')?.addEventListener('submit', handleChangePassword);
+    $('form-enable-password')?.addEventListener('submit', handleEnablePassword);
+    $('btn-disable-password')?.addEventListener('click', handleDisablePassword);
     $('form-vault-prefs').addEventListener('submit', handleSavePreferences);
     $('form-github-sync').addEventListener('submit', handleSaveGitHubSync);
     $('btn-gh-push-now').addEventListener('click', pushVaultToGitHubNow);
@@ -1813,12 +1883,21 @@
 
     $('btn-download-enc-backup').addEventListener('click', async () => {
       await persistVault({ pushIfEnabled: false });
-      const env = VaultStorage.getLocalEnvelope();
-      VaultStorage.downloadTextFile(
-        `armory-ledger-backup-${new Date().toISOString().slice(0, 10)}.enc.json`,
-        JSON.stringify(env, null, 2)
-      );
-      showToast('Downloaded AES-256 encrypted vault backup.');
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      if (state.password) {
+        const env = VaultStorage.getLocalEnvelope();
+        VaultStorage.downloadTextFile(
+          `armory-ledger-backup-${dateStamp}.enc.json`,
+          JSON.stringify(env, null, 2)
+        );
+        showToast('Downloaded AES-256 encrypted vault backup.');
+      } else {
+        VaultStorage.downloadTextFile(
+          `armory-ledger-backup-${dateStamp}.json`,
+          JSON.stringify(state.vault, null, 2)
+        );
+        showToast('Downloaded vault backup (.json). Enable password lock before cloud storage.');
+      }
     });
 
     $('btn-restore-enc-backup').addEventListener('click', () => $('input-restore-backup').click());
@@ -1829,6 +1908,63 @@
 
     $('btn-sec-load-demo')?.addEventListener('click', loadDemoCollection);
     $('btn-sec-clear-demo')?.addEventListener('click', clearDemoCollection);
+  }
+
+  async function handleEnablePassword(e) {
+    e.preventDefault();
+    const next = $('pw-enable-new').value;
+    const conf = $('pw-enable-confirm').value;
+    const msg = $('pw-enable-msg');
+
+    const showMsg = (text, ok) => {
+      msg.textContent = text;
+      msg.className = `alert-inline ${ok ? 'alert-ok' : 'alert-danger'}`;
+      msg.classList.remove('hidden');
+    };
+
+    if (next.length < 8) {
+      showMsg('Master password must be at least 8 characters.', false);
+      return;
+    }
+    if (next !== conf) {
+      showMsg('Passwords do not match.', false);
+      return;
+    }
+    try {
+      const envelope = await VaultCrypto.encryptVault(state.vault, next, null);
+      state.password = next;
+      VaultStorage.saveLocalEnvelope(envelope);
+      VaultStorage.clearOpenVaultData();
+      resetIdleTimer();
+      renderAll();
+      showToast('Master password enabled and vault encrypted with AES-256-GCM.');
+    } catch (err) {
+      showMsg(err.message, false);
+    }
+  }
+
+  function handleDisablePassword() {
+    openSecondaryModal({
+      title: 'Pause Password Protection',
+      bodyHtml:
+        '<p style="font-size:0.88rem;color:var(--ink-secondary);line-height:1.55;">Return this browser to open Concept Review Mode without a password prompt? You can re-enable password protection anytime in Vault Security.</p>',
+      footerHtml: `
+        <button id="dp-cancel" type="button" class="btn">Cancel</button>
+        <button id="dp-confirm" type="button" class="btn btn-danger">Pause Password Lock</button>
+      `,
+      onMount: () => {
+        $('dp-cancel').addEventListener('click', closeSecondaryModal);
+        $('dp-confirm').addEventListener('click', () => {
+          state.password = null;
+          VaultStorage.clearLocalVault();
+          VaultStorage.saveOpenVaultData(state.vault);
+          if (state.idleTimer) clearTimeout(state.idleTimer);
+          closeSecondaryModal();
+          renderAll();
+          showToast('Password lock paused. App is now in open review mode.');
+        });
+      },
+    });
   }
 
   async function handleChangePassword(e) {
@@ -1902,6 +2038,10 @@
   }
 
   async function pushVaultToGitHubNow() {
+    if (!state.password) {
+      showToast('Set a Master Password above first so your vault is AES-256 encrypted before pushing to GitHub.', 5000);
+      return;
+    }
     const gh = state.vault.settings.githubSync;
     if (!gh.owner || !gh.repo || !gh.token) {
       showToast('Enter and save your GitHub username, private repo, and PAT first.');
@@ -2017,17 +2157,28 @@
   }
 
   async function handleRestoreBackupFile(file) {
-    let envelope;
+    let parsed;
     try {
-      envelope = JSON.parse(await file.text());
-      if (envelope.format !== VaultCrypto.VAULT_FORMAT) {
-        throw new Error('Not a valid Armory Ledger encrypted backup file.');
-      }
-    } catch (err) {
-      showToast(err.message || 'Could not read backup file.');
+      parsed = JSON.parse(await file.text());
+    } catch (_err) {
+      showToast('Could not read JSON backup file.');
       return;
     }
 
+    // Plaintext concept-mode backup
+    if (parsed && Array.isArray(parsed.firearms) && parsed.format !== VaultCrypto.VAULT_FORMAT) {
+      await enterUnlockedApp(parsed, state.password);
+      await persistVault({ pushIfEnabled: false });
+      showToast('Vault backup restored.');
+      return;
+    }
+
+    if (!parsed || parsed.format !== VaultCrypto.VAULT_FORMAT) {
+      showToast('Not a valid Armory Ledger backup file.');
+      return;
+    }
+
+    const envelope = parsed;
     openSecondaryModal({
       title: 'Decrypt Backup File',
       bodyHtml: `
@@ -2357,11 +2508,16 @@
     });
   }
 
-  function init() {
+  async function init() {
     initTheme();
     populateSelects();
     wireEvents();
-    showGateView(VaultStorage.hasLocalVault() ? 'unlock' : 'setup');
+    if (VaultStorage.hasLocalVault()) {
+      showGateView('unlock');
+    } else {
+      const savedOpen = VaultStorage.getOpenVaultData() || VaultStorage.createEmptyVaultData();
+      await enterUnlockedApp(savedOpen, null);
+    }
   }
 
   document.addEventListener('DOMContentLoaded', init);

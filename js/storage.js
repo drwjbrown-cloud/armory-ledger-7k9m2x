@@ -5,8 +5,37 @@
   'use strict';
 
   const LOCAL_VAULT_KEY = 'armory_ledger_vault_v1';
+  const OPEN_VAULT_KEY = 'armory_ledger_open_vault_v1';
   const SYNC_CONFIG_KEY = 'armory_ledger_sync_meta_v1';
   const THEME_KEY = 'armory_ledger_theme_v1';
+
+  // Memory fallback if a browser blocks localStorage on file:// or private mode
+  const memoryStore = {};
+  const safeStore = {
+    getItem(key) {
+      try {
+        return window.localStorage.getItem(key);
+      } catch (_e) {
+        return Object.prototype.hasOwnProperty.call(memoryStore, key) ? memoryStore[key] : null;
+      }
+    },
+    setItem(key, val) {
+      memoryStore[key] = String(val);
+      try {
+        window.localStorage.setItem(key, String(val));
+      } catch (_e) {
+        // Fallback to in-memory store silently
+      }
+    },
+    removeItem(key) {
+      delete memoryStore[key];
+      try {
+        window.localStorage.removeItem(key);
+      } catch (_e) {
+        // Ignore
+      }
+    },
+  };
 
   const WEAPON_CATEGORIES = [
     'Handgun / Pistol',
@@ -79,11 +108,11 @@
   }
 
   function hasLocalVault() {
-    return Boolean(localStorage.getItem(LOCAL_VAULT_KEY));
+    return Boolean(safeStore.getItem(LOCAL_VAULT_KEY));
   }
 
   function getLocalEnvelope() {
-    const raw = localStorage.getItem(LOCAL_VAULT_KEY);
+    const raw = safeStore.getItem(LOCAL_VAULT_KEY);
     if (!raw) return null;
     try {
       return JSON.parse(raw);
@@ -93,16 +122,34 @@
   }
 
   function saveLocalEnvelope(envelope) {
-    localStorage.setItem(LOCAL_VAULT_KEY, JSON.stringify(envelope));
+    safeStore.setItem(LOCAL_VAULT_KEY, JSON.stringify(envelope));
   }
 
   function clearLocalVault() {
-    localStorage.removeItem(LOCAL_VAULT_KEY);
+    safeStore.removeItem(LOCAL_VAULT_KEY);
+  }
+
+  function getOpenVaultData() {
+    const raw = safeStore.getItem(OPEN_VAULT_KEY);
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw);
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  function saveOpenVaultData(vaultData) {
+    safeStore.setItem(OPEN_VAULT_KEY, JSON.stringify(vaultData));
+  }
+
+  function clearOpenVaultData() {
+    safeStore.removeItem(OPEN_VAULT_KEY);
   }
 
   function getSyncHint() {
     try {
-      return JSON.parse(localStorage.getItem(SYNC_CONFIG_KEY) || 'null');
+      return JSON.parse(safeStore.getItem(SYNC_CONFIG_KEY) || 'null');
     } catch (_e) {
       return null;
     }
@@ -116,7 +163,7 @@
       branch: meta.branch || 'main',
       vaultPath: meta.vaultPath || 'vault.enc.json',
     };
-    localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(safe));
+    safeStore.setItem(SYNC_CONFIG_KEY, JSON.stringify(safe));
   }
 
   function utf8ToBase64(str) {
@@ -518,7 +565,9 @@
 
   global.VaultStorage = {
     LOCAL_VAULT_KEY,
+    OPEN_VAULT_KEY,
     THEME_KEY,
+    safeStore,
     WEAPON_CATEGORIES,
     CONDITION_GRADES,
     OWNERSHIP_STATUSES,
@@ -528,6 +577,9 @@
     getLocalEnvelope,
     saveLocalEnvelope,
     clearLocalVault,
+    getOpenVaultData,
+    saveOpenVaultData,
+    clearOpenVaultData,
     getSyncHint,
     saveSyncHint,
     githubGetFile,

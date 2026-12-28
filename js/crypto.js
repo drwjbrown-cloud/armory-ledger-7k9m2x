@@ -151,9 +151,12 @@
   }
 
   function generateId(prefix = 'fa') {
-    const bytes = randomBytes(6);
-    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-    return `${prefix}_${hex}`;
+    if (global.crypto && global.crypto.getRandomValues) {
+      const bytes = randomBytes(6);
+      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      return `${prefix}_${hex}`;
+    }
+    return `${prefix}_${Math.random().toString(16).slice(2, 14)}`;
   }
 
   global.VaultCrypto = {
